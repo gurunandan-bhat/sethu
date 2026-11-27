@@ -16,15 +16,3 @@ alt="A new opportunity at Sethu for Fundraising aand Development Officer"
 width="100%"
 class="img-fluid w-100"
 style="mrgin-bottom: 10px;" >}}
-
-----
-
-### 2. Child Development Trainer
-
-{{< figure
-src="/images/careers/child-development-trainer.png"
-alt="A new opportunity at Sethu for Child Development Trainer"
-width="100%"
-class="img-fluid w-100"
-style="mrgin-bottom: 10px;" >}}
-
