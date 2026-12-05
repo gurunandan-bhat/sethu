@@ -34,7 +34,7 @@
                 <h3>Media Mentions</h3>
                 <p>All links to articles open in a new Browser Tab</p>
                 <div class="row">
-                    {{ range sort hugo.Data.media.mentions }}
+                    {{ range hugo.Data.media.mentions | collections.Reverse }}
                         <div class="col-lg-4 pb-5 pt-5">
                             <a
                                 href="/images/media/{{- .image }}"
