@@ -15,6 +15,14 @@ type Secret struct {
 	KeyID     string `json:"keyID,omitempty"`
 	KeySecret string `json:"keySecret,omitempty"`
 }
+
+// FrontendTarget holds the pages a frontend wants donors sent to after
+// payment. The query string carries status, order_id, project and amount.
+type FrontendTarget struct {
+	SuccessURL string `json:"successURL,omitempty"`
+	FailureURL string `json:"failureURL,omitempty"`
+}
+
 type Config struct {
 	InProduction bool   `json:"inProduction,omitempty"`
 	AppRoot      string `json:"appRoot,omitempty"`
@@ -52,13 +60,31 @@ type Config struct {
 		User     string `json:"user,omitempty"`
 		Password string `json:"password,omitempty"`
 	} `json:"smtp,omitempty"`
+	// Frontend lets separately hosted websites (for example a new
+	// CMS-driven sethu.in and its staging copy) use this service as a
+	// headless API, alongside the current site. All fields are optional:
+	// when they are empty the service behaves exactly as before.
+	Frontend struct {
+		// AllowedOrigins are extra origins allowed to call /sethupay/order
+		// from the browser, e.g. ["https://sethu.in", "https://staging.sethu.in"].
+		AllowedOrigins []string `json:"allowedOrigins,omitempty"`
+		// Targets maps a frontend name to its result pages. A frontend opts
+		// in by adding ?frontend=<name> to the Razorpay callback_url it
+		// passes to Checkout; /sethupay/paid then redirects the donor to
+		// that frontend's page instead of rendering HTML here. Callbacks
+		// without the parameter (the current site) work exactly as before.
+		Targets map[string]FrontendTarget `json:"targets,omitempty"`
+	} `json:"frontend,omitempty"`
 }
 
-var c = Config{}
+var (
+	c      = Config{}
+	loaded bool
+)
 
 func Configuration(configFileName ...string) (*Config, error) {
 
-	if (c == Config{}) {
+	if !loaded {
 
 		var cfName string
 		switch len(configFileName) {
@@ -82,6 +108,7 @@ func Configuration(configFileName ...string) (*Config, error) {
 		if err := viper.Unmarshal(&c); err != nil {
 			return nil, err
 		}
+		loaded = true
 	}
 
 	return &c, nil

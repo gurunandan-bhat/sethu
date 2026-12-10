@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"sethupay/lib/config"
 	"sethupay/lib/model"
 	"sethupay/lib/payment"
+	"strings"
 
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/google/uuid"
@@ -130,8 +133,15 @@ func (s *Service) order(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Service) paid(w http.ResponseWriter, r *http.Request) error {
 
+	// A frontend opts in to a redirect by naming itself in the callback URL.
+	target, hasTarget := s.frontendTarget(r)
+
 	paymentResponse, payError := s.decodePaymentResponse(r)
 	if payError != nil {
+		if hasTarget && target.FailureURL != "" {
+			s.Logger.Error("Payment failed: ", "error", payError.Error())
+			return s.redirectToFrontend(w, r, target.FailureURL, "failed", paymentResponse.OrderID, "", "")
+		}
 		return payError
 	}
 
@@ -153,8 +163,11 @@ func (s *Service) paid(w http.ResponseWriter, r *http.Request) error {
 	// Payment was successful. Handle success
 	client := razorpay.NewClient(secret.KeyID, secret.KeySecret)
 	details, err := client.Payment.Fetch(paymentResponse.PaymentID, nil, nil)
+	if err != nil {
+		return fmt.Errorf("error fetching payment details: %w", err)
+	}
 	if details["error_code"] != nil {
-		return errors.New("error fetching payment details " + err.Error())
+		return fmt.Errorf("error fetching payment details: %v", details["error_code"])
 	}
 
 	var paymentData payment.Payment
@@ -183,7 +196,49 @@ func (s *Service) paid(w http.ResponseWriter, r *http.Request) error {
 		s.Logger.Error("Error sending email: ", "smtp", err.Error())
 		return fmt.Errorf("error sending email: %w", err)
 	}
+
+	if hasTarget && target.SuccessURL != "" {
+		return s.redirectToFrontend(w, r, target.SuccessURL, "paid",
+			paymentResponse.OrderID, paymentData.Notes.Project, paymentData.AmountINR)
+	}
 	return s.render(w, "thank-you.go.html", paymentData, http.StatusOK)
+}
+
+// frontendTarget returns the result pages of the frontend named by the
+// ?frontend= parameter of the callback URL, if it is configured.
+func (s *Service) frontendTarget(r *http.Request) (config.FrontendTarget, bool) {
+
+	name := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("frontend")))
+	if name == "" {
+		return config.FrontendTarget{}, false
+	}
+	target, ok := s.Config.Frontend.Targets[name]
+	return target, ok
+}
+
+// redirectToFrontend sends the donor back to a page on the frontend site.
+// Only non-personal details go in the query string.
+func (s *Service) redirectToFrontend(w http.ResponseWriter, r *http.Request, target, status, orderID, project, amountINR string) error {
+
+	u, err := url.Parse(target)
+	if err != nil {
+		return fmt.Errorf("invalid frontend redirect URL %q: %w", target, err)
+	}
+	q := u.Query()
+	q.Set("status", status)
+	if orderID != "" {
+		q.Set("order_id", orderID)
+	}
+	if project != "" {
+		q.Set("project", project)
+	}
+	if amountINR != "" {
+		q.Set("amount", amountINR)
+	}
+	u.RawQuery = q.Encode()
+
+	http.Redirect(w, r, u.String(), http.StatusSeeOther)
+	return nil
 }
 
 func (s *Service) decodePaymentResponse(r *http.Request) (payment.PaymentResponse, error) {
