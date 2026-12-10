@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sethupay/lib/config"
 	"sethupay/lib/model"
 	"sethupay/lib/payment"
+	"strings"
 
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/google/uuid"
@@ -131,11 +133,14 @@ func (s *Service) order(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Service) paid(w http.ResponseWriter, r *http.Request) error {
 
+	// A frontend opts in to a redirect by naming itself in the callback URL.
+	target, hasTarget := s.frontendTarget(r)
+
 	paymentResponse, payError := s.decodePaymentResponse(r)
 	if payError != nil {
-		if s.Config.Frontend.FailureURL != "" {
+		if hasTarget && target.FailureURL != "" {
 			s.Logger.Error("Payment failed: ", "error", payError.Error())
-			return s.redirectToFrontend(w, r, s.Config.Frontend.FailureURL, "failed", paymentResponse.OrderID, "", "")
+			return s.redirectToFrontend(w, r, target.FailureURL, "failed", paymentResponse.OrderID, "", "")
 		}
 		return payError
 	}
@@ -192,11 +197,23 @@ func (s *Service) paid(w http.ResponseWriter, r *http.Request) error {
 		return fmt.Errorf("error sending email: %w", err)
 	}
 
-	if s.Config.Frontend.SuccessURL != "" {
-		return s.redirectToFrontend(w, r, s.Config.Frontend.SuccessURL, "paid",
+	if hasTarget && target.SuccessURL != "" {
+		return s.redirectToFrontend(w, r, target.SuccessURL, "paid",
 			paymentResponse.OrderID, paymentData.Notes.Project, paymentData.AmountINR)
 	}
 	return s.render(w, "thank-you.go.html", paymentData, http.StatusOK)
+}
+
+// frontendTarget returns the result pages of the frontend named by the
+// ?frontend= parameter of the callback URL, if it is configured.
+func (s *Service) frontendTarget(r *http.Request) (config.FrontendTarget, bool) {
+
+	name := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("frontend")))
+	if name == "" {
+		return config.FrontendTarget{}, false
+	}
+	target, ok := s.Config.Frontend.Targets[name]
+	return target, ok
 }
 
 // redirectToFrontend sends the donor back to a page on the frontend site.
