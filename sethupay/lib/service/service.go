@@ -45,8 +45,9 @@ func NewService(cfg *config.Config) (*Service, error) {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	mux.Use(newSlogger(cfg, logger))
 
+	allowedOrigins := append([]string{"http://localhost:*"}, cfg.Frontend.AllowedOrigins...)
 	mux.Use(cors.Handler(cors.Options{
-		AllowedOrigins:   []string{"http://localhost:*"},
+		AllowedOrigins:   allowedOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token"},
 		ExposedHeaders:   []string{"Link"},
